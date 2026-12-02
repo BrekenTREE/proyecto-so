@@ -1,0 +1,53 @@
+name: Prueba de disco macOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      tamano_mb:
+        description: "Tamano del archivo en MB (mayor que la RAM de la maquina)"
+        default: "8192"
+      bloque_kb:
+        description: "Tamano de bloque en KB"
+        default: "1024"
+      repeticiones:
+        description: "Cuantas veces repetir la prueba"
+        default: "3"
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Datos de la maquina virtual
+        run: |
+          mkdir -p resultados
+          {
+            echo "== Sistema operativo =="; sw_vers; uname -a
+            echo "== CPU =="; sysctl -n machdep.cpu.brand_string; echo "Nucleos: $(sysctl -n hw.ncpu)"
+            echo "== RAM =="; echo "$(( $(sysctl -n hw.memsize) / 1024 / 1024 )) MB"
+            echo "== Disco =="; df -h .
+            echo "== Compilador =="; clang --version
+          } | tee resultados/info_maquina.txt
+
+      - name: Compilar
+        run: clang -O0 -Wall -o disk_benchmark disk_benchmark.c
+
+      - name: Prueba de disco
+        run: |
+          TAM=${{ github.event.inputs.tamano_mb }}
+          BLQ=${{ github.event.inputs.bloque_kb }}
+          # Lecturas aleatorias suficientes para leer en total el tamano del archivo
+          LECT=$(( TAM * 1024 / BLQ ))
+          for i in $(seq 1 ${{ github.event.inputs.repeticiones }}); do
+            echo "===== Corrida $i ====="
+            ./disk_benchmark prueba.bin "$TAM" "$BLQ" "$LECT" resultados/disco_macos.csv
+          done | tee resultados/disco_macos.txt
+
+      - name: Subir resultados
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-macos
+          path: resultados/
